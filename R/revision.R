@@ -263,6 +263,98 @@ write.csv(cboot, file.path(out, "r4_cluster_bootstrap.csv"), row.names = FALSE)
 write.csv(data.frame(term = rownames(ind_coef), ind_coef, row.names = NULL), file.path(out, "r3_indicator_model.csv"), row.names = FALSE)
 
 # ---------------------------------------------------------------------
+# R8 增量预测模型：未知镇静前 GCS 是否提供独立于通气 / 镇静的信息
+#     在 MIMIC-IV 拟合，原样用于 eICU-CRD；同时报告官方脑部 0 分人群内部的 AUROC
+# ---------------------------------------------------------------------
+inc_forms <- list(
+  "A: official SOFA-2"                                  = hospital_expire_flag ~ sofa2_total_a,
+  "B: A + invasive ventilation"                         = hospital_expire_flag ~ sofa2_total_a + vent_d1,
+  "C: A + unknown pre-sedation GCS"                     = hospital_expire_flag ~ sofa2_total_a + U,
+  "D: A + ventilation + unknown pre-sedation GCS"       = hospital_expire_flag ~ sofa2_total_a + vent_d1 + U,
+  "E: D + sedation characteristics"                     = hospital_expire_flag ~ sofa2_total_a + vent_d1 + U + sed_hours_cat + nmb_d1 + propofol_d1 + benzo_d1 + dex_d1,
+  "E0: E without unknown pre-sedation GCS"              = hospital_expire_flag ~ sofa2_total_a + vent_d1 + sed_hours_cat + nmb_d1 + propofol_d1 + benzo_d1 + dex_d1)
+inc_fits <- lapply(inc_forms, function(f) glm(f, family = binomial, data = mimic))
+inc_perf <- bind_rows(lapply(names(inc_fits), function(nm) {
+  bind_rows(lapply(list(list(mimic, "MIMIC-IV (apparent)"), list(eicu, "eICU-CRD (external)")), function(x) {
+    z <- x[[1]]; p <- predict(inc_fits[[nm]], newdata = z, type = "response"); lp <- qlogis(p)
+    a <- delong_core(z[[y]], p); se <- sqrt(a$cov[1, 1])
+    z0 <- z$brain_sofa2_a == 0
+    a0 <- delong_core(z[[y]][z0], p[z0])
+    cs <- coef(glm(z[[y]] ~ lp, family = binomial)); ci <- coef(glm(z[[y]] ~ offset(lp), family = binomial))
+    data.frame(model = nm, cohort = x[[2]], auc = a$auc, lo = a$auc - 1.96 * se, hi = a$auc + 1.96 * se,
+               auc_brain0 = a0$auc, brier = mean((p - z[[y]])^2), cal_slope = cs[2], cal_intercept = ci[1])
+  }))
+}))
+lrt <- function(f_big, f_small) {
+  st <- 2 * (as.numeric(logLik(f_big)) - as.numeric(logLik(f_small)))
+  pchisq(st, df = length(coef(f_big)) - length(coef(f_small)), lower.tail = FALSE)
+}
+u_or <- function(f) { co <- summary(f)$coefficients["U", ]; c(or = exp(co[1]), lo = exp(co[1] - 1.96 * co[2]), hi = exp(co[1] + 1.96 * co[2])) }
+inc_u <- data.frame(
+  comparison = c("C vs A (U alone)", "D vs B (U given ventilation)", "E vs E0 (U given ventilation and sedation)"),
+  or_U = c(u_or(inc_fits[[3]])[["or.Estimate"]], u_or(inc_fits[[4]])[["or.Estimate"]], u_or(inc_fits[[5]])[["or.Estimate"]]),
+  lo = c(u_or(inc_fits[[3]])[["lo.Estimate"]], u_or(inc_fits[[4]])[["lo.Estimate"]], u_or(inc_fits[[5]])[["lo.Estimate"]]),
+  hi = c(u_or(inc_fits[[3]])[["hi.Estimate"]], u_or(inc_fits[[4]])[["hi.Estimate"]], u_or(inc_fits[[5]])[["hi.Estimate"]]),
+  lrt_p = c(lrt(inc_fits[[3]], inc_fits[[1]]), lrt(inc_fits[[4]], inc_fits[[2]]), lrt(inc_fits[[5]], inc_fits[[6]])))
+# eICU 中 D 相对 B、E 相对 E0 的 AUROC 差（DeLong）
+inc_dl <- bind_rows(lapply(list(c(4, 2), c(5, 6)), function(ij) {
+  pb <- predict(inc_fits[[ij[1]]], newdata = eicu, type = "response"); ps <- predict(inc_fits[[ij[2]]], newdata = eicu, type = "response")
+  r <- delong_core(eicu[[y]], cbind(pb, ps)); d <- r$auc[1] - r$auc[2]; se <- sqrt(r$cov[1, 1] + r$cov[2, 2] - 2 * r$cov[1, 2])
+  data.frame(cohort = "eICU-CRD (external)", comparison = paste(names(inc_fits)[ij[1]], "vs", names(inc_fits)[ij[2]]),
+             diff = d, lo = d - 1.96 * se, hi = d + 1.96 * se, p = format_p(2 * pnorm(-abs(d / se))))
+}))
+say("\n== R8. Incremental models (fitted in MIMIC-IV) ==")
+show(transform(inc_perf, auc = round(auc, 3), lo = round(lo, 3), hi = round(hi, 3), auc_brain0 = round(auc_brain0, 3),
+               brier = round(brier, 4), cal_slope = round(cal_slope, 2), cal_intercept = round(cal_intercept, 2)))
+show(transform(inc_u, or_U = round(or_U, 2), lo = round(lo, 2), hi = round(hi, 2), lrt_p = format_p(lrt_p)))
+show(transform(inc_dl, diff = round(diff, 4), lo = round(lo, 4), hi = round(hi, 4)))
+write.csv(inc_perf, file.path(out, "r8_incremental_models.csv"), row.names = FALSE)
+write.csv(inc_u, file.path(out, "r8_incremental_U.csv"), row.names = FALSE)
+write.csv(inc_dl, file.path(out, "r8_incremental_delong.csv"), row.names = FALSE)
+
+# ---------------------------------------------------------------------
+# R9 稀疏数据与共线性：Firth 惩罚 Logistic 回归（Jeffreys 先验）+ 方差膨胀因子
+# ---------------------------------------------------------------------
+firth <- function(form, data, maxit = 100, tol = 1e-8) {
+  mf <- model.frame(form, data); X <- model.matrix(form, mf); yy <- model.response(mf)
+  X <- X[, !is.na(coef(lm.fit(X, yy))), drop = FALSE]          # 去掉完全共线列
+  b <- rep(0, ncol(X))
+  for (it in seq_len(maxit)) {
+    p <- plogis(drop(X %*% b)); w <- p * (1 - p)
+    I <- crossprod(X * sqrt(w)); Ii <- solve(I)
+    h <- rowSums((X * sqrt(w)) %*% Ii * (X * sqrt(w)))
+    U <- crossprod(X, yy - p + h * (0.5 - p))
+    step <- drop(Ii %*% U); b <- b + step
+    if (max(abs(step)) < tol) break
+  }
+  p <- plogis(drop(X %*% b)); Ii <- solve(crossprod(X * sqrt(p * (1 - p))))
+  names(b) <- colnames(X); list(coef = b, se = sqrt(diag(Ii)), X = X, iter = it)
+}
+vif_of <- function(X, term) {
+  X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
+  v <- sapply(seq_len(ncol(X)), function(j) { r2 <- summary(lm(X[, j] ~ X[, -j]))$r.squared; 1 / (1 - r2) })
+  names(v) <- colnames(X); c(vif_term = v[[term]], vif_max = max(v))
+}
+firth_tab <- bind_rows(lapply(list(list(mimic, "MIMIC-IV"), list(mimic_icu, "MIMIC-IV ICU only"), list(eicu, "eICU-CRD")), function(x) {
+  z <- x[[1]][x[[1]]$brain_sofa2_a == 0, ]; z <- droplevels(z)
+  fs <- list(
+    M1 = hospital_expire_flag ~ presed_unavailable + age + sofa2_nonbrain + neuro_dx,
+    M2 = hospital_expire_flag ~ presed_unavailable + age + sofa2_nonbrain + neuro_dx + vent_d1,
+    M3 = hospital_expire_flag ~ presed_unavailable + age + sofa2_nonbrain + neuro_dx + vent_d1 + sed_hours_cat + nmb_d1 + propofol_d1 + benzo_d1 + dex_d1,
+    M4 = hospital_expire_flag ~ presed_unavailable + age + sofa2_nonbrain + neuro_dx + vent_d1 + sed_hours_cat + nmb_d1 + propofol_d1 + benzo_d1 + dex_d1 + surgical + adm_source)
+  bind_rows(lapply(names(fs), function(m) {
+    f <- firth(fs[[m]], z); k <- "presed_unavailableTRUE"
+    v <- vif_of(f$X, k)
+    data.frame(cohort = x[[2]], model = m, or_firth = exp(f$coef[[k]]), lo = exp(f$coef[[k]] - 1.96 * f$se[[k]]),
+               hi = exp(f$coef[[k]] + 1.96 * f$se[[k]]), vif_unknown = v[["vif_term"]], vif_max = v[["vif_max"]],
+               n_known_sedated = sum(z$sedated_d1 & !z$presed_unavailable), deaths_known_sedated = sum(z[[y]][z$sedated_d1 & !z$presed_unavailable]))
+  }))
+}))
+say("\n== R9. Firth penalized logistic regression and variance inflation factors ==")
+show(transform(firth_tab, or_firth = round(or_firth, 2), lo = round(lo, 2), hi = round(hi, 2), vif_unknown = round(vif_unknown, 2), vif_max = round(vif_max, 2)))
+write.csv(firth_tab, file.path(out, "r9_firth_vif.csv"), row.names = FALSE)
+
+# ---------------------------------------------------------------------
 # 核心结果图（新图 2）
 # ---------------------------------------------------------------------
 lev <- c("MIMIC-IV", "MIMIC-IV ICU only", "eICU-CRD")
