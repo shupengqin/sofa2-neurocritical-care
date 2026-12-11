@@ -25,12 +25,14 @@ Invoke-Sql "mimiciv31" "sql\01_cohort.sql"
 Invoke-Sql "mimiciv31" "sql\02_sedation_delirium.sql"
 Invoke-Sql "mimiciv31" "sql\03_brain_score.sql"
 Invoke-Sql "mimiciv31" "sql\05_other_organs.sql"
+Invoke-Sql "mimiciv31" "sql\06_revision_covariates.sql"
 
 "== eICU-CRD =="
 Invoke-Sql "eicu" "sql\eicu\11_cohort.sql"
 Invoke-Sql "eicu" "sql\eicu\12_support_sedation_brain.sql"
 Invoke-Sql "eicu" "sql\eicu\13_other_organs.sql"
 Invoke-Sql "eicu" "sql\eicu\15_sofa1.sql"
+Invoke-Sql "eicu" "sql\eicu\16_revision_covariates.sql"
 
 "== Export analysis data (individual-level; keep local in data\) =="
 Invoke-Sql "mimiciv31" "sql\export_analysis_data.sql" @("-v", "db=mimic")
@@ -48,5 +50,6 @@ function Invoke-R([string]$script, [string]$log) {
 Invoke-R "R\analysis.R"    "output\run_log.txt"
 Invoke-R "R\explore_cap.R" "output\run_log_explore_cap.txt"
 Invoke-R "R\fig1_flowchart.R" "output\run_log_fig1.txt"
+Invoke-R "R\revision.R" "output\run_log_revision.txt"
 
-"== Done: see output\results_summary.txt and output\explore_cap\summary.txt =="
+"== Done: see output\results_summary.txt, output\explore_cap\summary.txt and output\revision\summary.txt =="

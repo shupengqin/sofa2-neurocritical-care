@@ -10,6 +10,7 @@ Code for: *Sedation handling in the SOFA-2 brain domain misclassifies critically
 | `sql/eicu/11–15_*.sql` | eICU-CRD equivalents and a SOFA-1 comparator |
 | `sql/export_analysis_data.sql` | Exports the analysis datasets (kept locally, not distributed) |
 | `R/analysis.R`, `R/functions.R` | Main analysis: AUROC with DeLong tests, calibration, NRI/IDI, decision curves, subgroups, sensitivity analyses (base R + ggplot2/dplyr/patchwork/boot) |
+| `R/revision.R` | Reviewer-requested analyses: ICU-only cohort, sequential confounder adjustment, indicator and fixed-point rules, hospital random intercept and cluster bootstrap, sedation wash-out, official-definition totals, SOFA-1→SOFA-2 domain decomposition (needs `sql/06_*`, `sql/eicu/16_*`) |
 | `R/explore_cap.R` | Exploratory analysis of a capped motor score (cap selected in MIMIC-IV, tested in eICU-CRD) |
 | `run_all.ps1` | Runs the full pipeline (Windows PowerShell; edit the database connection and paths for your setup) |
 
@@ -164,8 +165,9 @@ $psql = "F:\MIMIC\PostgreSQL\bin\psql.exe"
 | `table9_subgroups` | 亚组：原始 GCS 减官方规则的 AUROC 差值 |
 | `table10_sensitivity` | 敏感性分析 |
 | `fig1_flowchart` | 图 1 入组流程图（`R/fig1_flowchart.R`） |
-| `fig2_discrimination_calibration` | 图 2 多面板：A 各分值死亡率；B ROC；C eICU 外部校准；D 决策曲线 |
-| `fig3_subgroups` | 图 3 亚组森林图 |
+| `fig2_core_finding` | 图 2 核心结果：官方脑部 0 分组内两类患者的死亡率与逐层校正 OR（`R/revision.R`） |
+| `fig3_discrimination_calibration` | 图 3 多面板：A 各分值死亡率；B ROC；C eICU 外部校准；D 决策曲线 |
+| `fig4_subgroups` | 图 4 亚组森林图 |
 | 格式 | 每张图输出 PNG（300 dpi，预览）、PDF（矢量）、TIFF（600 dpi，LZW，投稿用）；探索性分析图为 `output/explore_cap/figS1_cap_auroc` |
 
 ## 修正规则（算法 E）验证结果

@@ -183,7 +183,7 @@ p_roc <- ggplot(roc_df, aes(fpr, tpr, colour = score_label)) +
   theme_bw(base_size = 11) + theme(legend.position = "bottom") +
   guides(colour = guide_legend(nrow = 2))
 
-# 各算法下脑部分值的死亡率图（图 2A）
+# 各算法下脑部分值的死亡率图（图 3A）
 p_mort <- ggplot(mort_brain, aes(factor(score), mort, fill = algorithm)) +
   geom_col(position = position_dodge(0.8), width = 0.75) +
   geom_errorbar(aes(ymin = lo, ymax = hi), position = position_dodge(0.8), width = 0.25, linewidth = 0.3) +
@@ -266,13 +266,13 @@ p_dca <- ggplot(dca_df, aes(threshold, net_benefit, colour = model)) +
   theme_bw(base_size = 11) + theme(legend.position = "bottom") +
   guides(colour = guide_legend(nrow = 2))
 
-# 图 2：多面板合并图（A 各分值死亡率；B ROC；C eICU 外部校准；D 决策曲线）
+# 图 3：多面板合并图（A 各分值死亡率；B ROC；C eICU 外部校准；D 决策曲线）
 fig2 <- (p_mort / p_roc / ((p_cal | p_dca) + plot_layout(widths = c(1, 2)))) +
   plot_layout(heights = c(1, 1.15, 1.25)) +
   plot_annotation(tag_levels = "A") &
   theme(plot.tag = element_text(face = "bold", size = 18),
         text = element_text(size = 13), legend.text = element_text(size = 11))
-save_fig(fig2, "fig2_discrimination_calibration", width = 14, height = 18)
+save_fig(fig2, "fig3_discrimination_calibration", width = 14, height = 18)
 
 # ---------------------------------------------------------------------
 # 8. 亚组分析：官方规则 vs 原始 GCS 的 AUROC 差值
@@ -284,7 +284,7 @@ sub_tab <- bind_rows(
   subgroup_auc(eicu,  "eICU-CRD", "sofa2_total_b", "sofa2_total_a", "Recorded GCS minus official rule"))
 write.csv(sub_tab, "output/tables/table9_subgroups.csv", row.names = FALSE)
 p_forest <- forest_plot(sub_tab)
-save_fig(p_forest, "fig3_subgroups", width = 10, height = 11)
+save_fig(p_forest, "fig4_subgroups", width = 10, height = 11)
 
 # ---------------------------------------------------------------------
 # 9. 敏感性分析
