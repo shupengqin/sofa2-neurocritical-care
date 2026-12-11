@@ -1,0 +1,51 @@
+﻿# =====================================================================
+# 一键重跑：MIMIC-IV 与 eICU 全部 SQL -> 导出分析数据 -> R 主分析 -> R 探索性分析
+# 用法（PowerShell，在本文件所在目录）：  .\run_all.ps1
+# 前提：本地 PostgreSQL（127.0.0.1:5442）已启动（F:\MIMIC\MIMIC-启动-右键管理员运行.bat）
+# 全部约 6–8 分钟
+# =====================================================================
+$ErrorActionPreference = "Stop"
+Set-Location -Path $PSScriptRoot
+$env:PGCLIENTENCODING = "UTF8"
+$psql = "F:\MIMIC\PostgreSQL\bin\psql.exe"
+$rscript = "C:\Program Files\R\R-4.6.0\bin\Rscript.exe"
+$base = @("-w", "-h", "127.0.0.1", "-p", "5442", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-q")
+
+function Invoke-Sql([string]$db, [string]$file, [string[]]$extra = @()) {
+    $t = Get-Date
+    & $psql @base -d $db @extra -f $file | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "FAILED: $db $file" }
+    "{0,-45} {1,6:N0} s" -f "$db  $file", ((Get-Date) - $t).TotalSeconds
+}
+
+New-Item -ItemType Directory -Force -Path data, output | Out-Null
+
+"== MIMIC-IV =="
+Invoke-Sql "mimiciv31" "sql\01_cohort.sql"
+Invoke-Sql "mimiciv31" "sql\02_sedation_delirium.sql"
+Invoke-Sql "mimiciv31" "sql\03_brain_score.sql"
+Invoke-Sql "mimiciv31" "sql\05_other_organs.sql"
+
+"== eICU-CRD =="
+Invoke-Sql "eicu" "sql\eicu\11_cohort.sql"
+Invoke-Sql "eicu" "sql\eicu\12_support_sedation_brain.sql"
+Invoke-Sql "eicu" "sql\eicu\13_other_organs.sql"
+Invoke-Sql "eicu" "sql\eicu\15_sofa1.sql"
+
+"== Export analysis data (individual-level; keep local in data\) =="
+Invoke-Sql "mimiciv31" "sql\export_analysis_data.sql" @("-v", "db=mimic")
+Invoke-Sql "eicu"      "sql\export_analysis_data.sql" @("-v", "db=eicu")
+
+"== R analysis =="
+# Windows PowerShell 5.1 treats R's stderr warnings as errors under "Stop"; judge success by exit code instead
+function Invoke-R([string]$script, [string]$log) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & cmd /c "`"$rscript`" $script > $log 2>&1"
+    $code = $LASTEXITCODE; $ErrorActionPreference = $old
+    if ($code -ne 0) { throw "FAILED: $script (see $log)" }
+    "R  $script  ok"
+}
+Invoke-R "R\analysis.R"    "output\run_log.txt"
+Invoke-R "R\explore_cap.R" "output\run_log_explore_cap.txt"
+
+"== Done: see output\results_summary.txt and output\explore_cap\summary.txt =="
