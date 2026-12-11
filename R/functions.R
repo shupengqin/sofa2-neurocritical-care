@@ -281,3 +281,16 @@ forest_plot <- function(tab) {
          y = NULL, size = "n") +
     theme_bw(base_size = 11) + theme(legend.position = "bottom")
 }
+
+# ---------------------------------------------------------------------
+# 图片输出：PNG（300 dpi，预览）+ PDF（矢量）+ TIFF（600 dpi，LZW 压缩，投稿用）
+# ---------------------------------------------------------------------
+save_fig <- function(p, name, width, height, dir = "output/figures") {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  base <- file.path(dir, name)
+  ggplot2::ggsave(paste0(base, ".png"), p, width = width, height = height, dpi = 300)
+  ggplot2::ggsave(paste0(base, ".pdf"), p, width = width, height = height)
+  ggplot2::ggsave(paste0(base, ".tif"), p, width = width, height = height, dpi = 600,
+                  device = "tiff", compression = "lzw")
+  invisible(base)
+}

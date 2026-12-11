@@ -172,6 +172,5 @@ p <- ggplot(plot_df, aes(k, diff_vs_A)) +
   labs(x = "Cap on motor-based brain points when pre-sedation GCS is unknown",
        y = "AUROC difference vs official rule (95% CI)", colour = NULL) +
   theme_bw(base_size = 11) + theme(legend.position = "bottom")
-ggsave(file.path(out_dir, "fig_cap_auroc.png"), p, width = 8, height = 4.5, dpi = 300)
-ggsave(file.path(out_dir, "fig_cap_auroc.pdf"), p, width = 8, height = 4.5)
+save_fig(p, "figS1_cap_auroc", width = 8, height = 4.5, dir = out_dir)
 say("\nDone. Output: ", out_dir)

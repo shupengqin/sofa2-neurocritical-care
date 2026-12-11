@@ -152,6 +152,22 @@ say("\n== Paired DeLong comparisons (difference = score1 - score2) ==")
 capture.output(print(cmp_tab[, c("cohort", "score1_label", "score2_label", "n", "diff", "lo", "hi", "p_fmt")], row.names = FALSE)) |>
   paste(collapse = "\n") |> say()
 
+# 全图统一配色（色盲友好的 Okabe-Ito 色板）：同一评分在各面板颜色一致
+pal_score <- c("SOFA-2 (official brain rule)"        = "#0072B2",
+               "SOFA-2 (modified rule)"              = "#009E73",
+               "SOFA-2 (recorded GCS)"               = "#E69F00",
+               "SOFA-2 (sedated/intubated = normal)" = "#CC79A7",
+               "SOFA-2 (post-sedation GCS)"          = "#56B4E9",
+               "SOFA-1"                              = "#000000",
+               "Treat all"                           = "grey55",
+               "Treat none"                          = "grey80")
+pal_algo <- c("A: official (pre-sedation GCS; unknown = 0)"       = "#0072B2",
+              "B: recorded GCS"                                   = "#E69F00",
+              "C: sedated/intubated = normal"                     = "#CC79A7",
+              "D: post-sedation GCS if pre-sedation unknown"      = "#56B4E9",
+              "E: modified (motor score if pre-sedation unknown)" = "#009E73")
+scale_score <- function(present) scale_colour_manual(values = pal_score, breaks = intersect(names(pal_score), present))
+
 # ROC 曲线
 roc_df <- bind_rows(
   roc_points(mimic, c("sofa2_total_a", "sofa2_total_e", "sofa2_total_b", "sofa2_total_c", "sofa1_total"), "MIMIC-IV"),
@@ -162,24 +178,21 @@ p_roc <- ggplot(roc_df, aes(fpr, tpr, colour = score_label)) +
   geom_abline(linetype = 2, colour = "grey70") +
   geom_step(linewidth = 0.7) +
   facet_wrap(~factor(cohort, levels = c("MIMIC-IV", "eICU-CRD"))) +
-  coord_equal() +
+  scale_score(unique(roc_df$score_label)) +
   labs(x = "1 - Specificity", y = "Sensitivity", colour = NULL) +
   theme_bw(base_size = 11) + theme(legend.position = "bottom") +
   guides(colour = guide_legend(nrow = 2))
-ggsave("output/figures/fig2_roc.png", p_roc, width = 9, height = 5.5, dpi = 300)
-ggsave("output/figures/fig2_roc.pdf", p_roc, width = 9, height = 5.5)
 
-# 各算法下脑部分值的死亡率图（图 1）
+# 各算法下脑部分值的死亡率图（图 2A）
 p_mort <- ggplot(mort_brain, aes(factor(score), mort, fill = algorithm)) +
   geom_col(position = position_dodge(0.8), width = 0.75) +
   geom_errorbar(aes(ymin = lo, ymax = hi), position = position_dodge(0.8), width = 0.25, linewidth = 0.3) +
   facet_wrap(~factor(cohort, levels = c("MIMIC-IV", "eICU-CRD"))) +
   scale_y_continuous(labels = function(x) paste0(x * 100, "%")) +
+  scale_fill_manual(values = pal_algo) +
   labs(x = "SOFA-2 brain score (day 1)", y = "In-hospital mortality (95% CI)", fill = "Brain-score rule") +
   theme_bw(base_size = 11) + theme(legend.position = "bottom") +
   guides(fill = guide_legend(nrow = 2))
-ggsave("output/figures/fig1_mortality_by_brain_score.png", p_mort, width = 9, height = 5, dpi = 300)
-ggsave("output/figures/fig1_mortality_by_brain_score.pdf", p_mort, width = 9, height = 5)
 
 # ---------------------------------------------------------------------
 # 5. 校准：在 MIMIC 拟合 logit(死亡) ~ 评分，外推到 eICU
@@ -205,11 +218,12 @@ p_cal <- ggplot(cal_df, aes(pred, obs, colour = score_label)) +
   geom_line(alpha = 0.6) +
   geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.005, alpha = 0.5) +
   coord_equal(xlim = c(0, 0.7), ylim = c(0, 0.7)) +
-  labs(x = "Predicted mortality (model from MIMIC-IV)", y = "Observed mortality in eICU-CRD",
-       colour = NULL, size = "n") +
-  theme_bw(base_size = 11) + theme(legend.position = "bottom", legend.box = "vertical")
-ggsave("output/figures/fig3_calibration_eicu.png", p_cal, width = 6.5, height = 7, dpi = 300)
-ggsave("output/figures/fig3_calibration_eicu.pdf", p_cal, width = 6.5, height = 7)
+  scale_score(unique(cal_df$score_label)) +
+  guides(size = "none") +
+  labs(x = "Predicted mortality (model from MIMIC-IV)", y = "Observed mortality in eICU-CRD", colour = NULL) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "inside", legend.position.inside = c(0.02, 0.98), legend.justification = c(0, 1),
+        legend.background = element_rect(fill = scales::alpha("white", 0.85), colour = NA))
 
 # ---------------------------------------------------------------------
 # 6. 重新分类：连续 NRI 与 IDI（自助法 95% CI）
@@ -247,11 +261,18 @@ p_dca <- ggplot(dca_df, aes(threshold, net_benefit, colour = model)) +
   geom_line(linewidth = 0.7) +
   facet_wrap(~factor(cohort, levels = c("MIMIC-IV", "eICU-CRD"))) +
   coord_cartesian(ylim = c(-0.02, max(dca_df$net_benefit, na.rm = TRUE) + 0.01), xlim = c(0, 0.6)) +
+  scale_score(unique(dca_df$model)) +
   labs(x = "Threshold probability", y = "Net benefit", colour = NULL) +
   theme_bw(base_size = 11) + theme(legend.position = "bottom") +
   guides(colour = guide_legend(nrow = 2))
-ggsave("output/figures/fig4_dca.png", p_dca, width = 9, height = 5, dpi = 300)
-ggsave("output/figures/fig4_dca.pdf", p_dca, width = 9, height = 5)
+
+# 图 2：多面板合并图（A 各分值死亡率；B ROC；C eICU 外部校准；D 决策曲线）
+fig2 <- (p_mort / p_roc / ((p_cal | p_dca) + plot_layout(widths = c(1, 2)))) +
+  plot_layout(heights = c(1, 1.15, 1.25)) +
+  plot_annotation(tag_levels = "A") &
+  theme(plot.tag = element_text(face = "bold", size = 18),
+        text = element_text(size = 13), legend.text = element_text(size = 11))
+save_fig(fig2, "fig2_discrimination_calibration", width = 14, height = 18)
 
 # ---------------------------------------------------------------------
 # 8. 亚组分析：官方规则 vs 原始 GCS 的 AUROC 差值
@@ -263,8 +284,7 @@ sub_tab <- bind_rows(
   subgroup_auc(eicu,  "eICU-CRD", "sofa2_total_b", "sofa2_total_a", "Recorded GCS minus official rule"))
 write.csv(sub_tab, "output/tables/table9_subgroups.csv", row.names = FALSE)
 p_forest <- forest_plot(sub_tab)
-ggsave("output/figures/fig5_subgroups.png", p_forest, width = 10, height = 11, dpi = 300)
-ggsave("output/figures/fig5_subgroups.pdf", p_forest, width = 10, height = 11)
+save_fig(p_forest, "fig3_subgroups", width = 10, height = 11)
 
 # ---------------------------------------------------------------------
 # 9. 敏感性分析

@@ -47,5 +47,6 @@ function Invoke-R([string]$script, [string]$log) {
 }
 Invoke-R "R\analysis.R"    "output\run_log.txt"
 Invoke-R "R\explore_cap.R" "output\run_log_explore_cap.txt"
+Invoke-R "R\fig1_flowchart.R" "output\run_log_fig1.txt"
 
 "== Done: see output\results_summary.txt and output\explore_cap\summary.txt =="

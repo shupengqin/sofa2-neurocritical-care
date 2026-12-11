@@ -163,7 +163,10 @@ $psql = "F:\MIMIC\PostgreSQL\bin\psql.exe"
 | `table8_dca` | 决策曲线净获益 |
 | `table9_subgroups` | 亚组：原始 GCS 减官方规则的 AUROC 差值 |
 | `table10_sensitivity` | 敏感性分析 |
-| `fig1`–`fig5` | 各分值死亡率、ROC、eICU 校准曲线、DCA、亚组森林图（PNG 300 dpi + PDF） |
+| `fig1_flowchart` | 图 1 入组流程图（`R/fig1_flowchart.R`） |
+| `fig2_discrimination_calibration` | 图 2 多面板：A 各分值死亡率；B ROC；C eICU 外部校准；D 决策曲线 |
+| `fig3_subgroups` | 图 3 亚组森林图 |
+| 格式 | 每张图输出 PNG（300 dpi，预览）、PDF（矢量）、TIFF（600 dpi，LZW，投稿用）；探索性分析图为 `output/explore_cap/figS1_cap_auroc` |
 
 ## 修正规则（算法 E）验证结果
 
@@ -197,9 +200,3 @@ $psql = "F:\MIMIC\PostgreSQL\bin\psql.exe"
 | 重新分级者死亡率（0/1/2/3 分） | 8.8% / 12.8% / 17.8% / 28.4%（单调） | 23.5% / 12.5% / 13.3% / 35.7%（样本小，不单调） |
 
 输出：`output/explore_cap/`（各 k 的 AUROC、自助法稳定性、eICU 检验、校准、IDI、重新分级死亡率、`fig_cap_auroc`）。
-
-## 待完成（需要作者本人处理）
-
-- 初稿 v0.3：作者、单位、伦理、基金、利益冲突、作者贡献、致谢已按 BMC MIDM 投稿稿（2026-12-05）填入，需确认是否适用本研究；参考文献 37 条全部核实（PMID/DOI）。仍需填写：GitHub 仓库地址与 commit、AI 工具使用声明。
-- 投稿前再检索一次 “SOFA-2 AND (stroke OR brain injury OR neurocritical)”，确认仍未被抢发；考虑先挂预印本。
-- 代码公开时只上传 `sql\`、`R\`、`run_all.ps1`、`README.md`，**不要上传 `data\` 和 `output\` 中的个体水平数据**。
