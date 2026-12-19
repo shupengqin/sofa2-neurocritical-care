@@ -1,7 +1,8 @@
 ﻿# =====================================================================
-# 一键重跑：MIMIC-IV 与 eICU 全部 SQL -> 导出分析数据 -> R 主分析 -> R 探索性分析
+# 一键重跑：MIMIC-IV、eICU、AmsterdamUMCdb 全部 SQL -> 导出分析数据 -> R 主分析 -> R 探索性分析
 # 用法（PowerShell，在本文件所在目录）：  .\run_all.ps1
 # 前提：本地 PostgreSQL（127.0.0.1:5442）已启动（F:\MIMIC\MIMIC-启动-右键管理员运行.bat）
+# AmsterdamUMCdb 原始数据只需导入一次（不在本脚本中）：sql\umcdb\00_load_raw.ps1，01_cohort.sql 之后 sql\umcdb\02_load_numeric.ps1
 # 全部约 6–8 分钟
 # =====================================================================
 $ErrorActionPreference = "Stop"
@@ -34,9 +35,16 @@ Invoke-Sql "eicu" "sql\eicu\13_other_organs.sql"
 Invoke-Sql "eicu" "sql\eicu\15_sofa1.sql"
 Invoke-Sql "eicu" "sql\eicu\16_revision_covariates.sql"
 
+"== AmsterdamUMCdb =="
+Invoke-Sql "umcdb" "sql\umcdb\01_cohort.sql"
+Invoke-Sql "umcdb" "sql\umcdb\03_support_sedation_brain.sql"
+Invoke-Sql "umcdb" "sql\umcdb\04_other_organs.sql"
+Invoke-Sql "umcdb" "sql\umcdb\05_revision_covariates.sql"
+
 "== Export analysis data (individual-level; keep local in data\) =="
 Invoke-Sql "mimiciv31" "sql\export_analysis_data.sql" @("-v", "db=mimic")
 Invoke-Sql "eicu"      "sql\export_analysis_data.sql" @("-v", "db=eicu")
+Invoke-Sql "umcdb"     "sql\export_analysis_data.sql" @("-v", "db=umcdb")
 
 "== R analysis =="
 # Windows PowerShell 5.1 treats R's stderr warnings as errors under "Stop"; judge success by exit code instead
@@ -50,6 +58,7 @@ function Invoke-R([string]$script, [string]$log) {
 Invoke-R "R\analysis.R"    "output\run_log.txt"
 Invoke-R "R\explore_cap.R" "output\run_log_explore_cap.txt"
 Invoke-R "R\fig1_flowchart.R" "output\run_log_fig1.txt"
+Invoke-R "R\umcdb.R" "output\run_log_umcdb.txt"
 Invoke-R "R\revision.R" "output\run_log_revision.txt"
 
-"== Done: see output\results_summary.txt, output\explore_cap\summary.txt and output\revision\summary.txt =="
+"== Done: see output\results_summary.txt, output\explore_cap\summary.txt and output\revision\summary.txt and output\umcdb\summary.txt =="

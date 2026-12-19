@@ -1,16 +1,18 @@
-# SOFA-2 in acute brain injury: MIMIC-IV development and eICU-CRD external validation
+# SOFA-2 in acute brain injury: MIMIC-IV development, eICU-CRD and AmsterdamUMCdb external validation
 
-Code for: *Sedation handling in the SOFA-2 brain domain misclassifies critically ill patients with acute brain injury: a two-database validation study (MIMIC-IV and eICU-CRD).*
+Code for: *Sedation handling in the SOFA-2 brain domain misclassifies critically ill patients with acute brain injury: a three-database validation study (MIMIC-IV, eICU-CRD and AmsterdamUMCdb).*
 
-**No patient-level data are included.** MIMIC-IV v3.1 and eICU-CRD v2.0 are available to credentialed users through PhysioNet under their data-use agreements.
+**No patient-level data are included.** MIMIC-IV v3.1 and eICU-CRD v2.0 are available to credentialed users through PhysioNet under their data-use agreements; AmsterdamUMCdb v1.0.2 is available through Amsterdam Medical Data Science under its end-user licence agreement.
 
 | Path | Content |
 |---|---|
 | `sql/01–05_*.sql` | MIMIC-IV (PostgreSQL, requires mimic-code `mimiciv_derived` concepts): cohort, sedation/delirium, SOFA-2 brain domain (rules A–E), other organs and totals, checks |
 | `sql/eicu/11–15_*.sql` | eICU-CRD equivalents and a SOFA-1 comparator |
+| `sql/umcdb/00–05_*` | AmsterdamUMCdb: raw import (`00_load_raw.ps1`), cohort, stream-filtering and import of the 76-GB numeric table (`filter_numeric.py`, `02_load_numeric.ps1`), brain domain (rules A–E), other organs, SOFA-1 and covariates |
 | `sql/export_analysis_data.sql` | Exports the analysis datasets (kept locally, not distributed) |
 | `R/analysis.R`, `R/functions.R` | Main analysis: AUROC with DeLong tests, calibration, NRI/IDI, decision curves, subgroups, sensitivity analyses (base R + ggplot2/dplyr/patchwork/boot) |
 | `R/revision.R` | Reviewer-requested analyses: ICU-only cohort, sequential confounder adjustment, indicator and fixed-point rules, hospital random intercept and cluster bootstrap, sedation wash-out, official-definition totals, SOFA-1→SOFA-2 domain decomposition (needs `sql/06_*`, `sql/eicu/16_*`) |
+| `R/umcdb.R` | AmsterdamUMCdb external validation (28-day mortality): composition of the brain-score-0 group, Firth odds ratios, discrimination, calibration of MIMIC-IV models, sensitivity analyses |
 | `R/explore_cap.R` | Exploratory analysis of a capped motor score (cap selected in MIMIC-IV, tested in eICU-CRD) |
 | `run_all.ps1` | Runs the full pipeline (Windows PowerShell; edit the database connection and paths for your setup) |
 
@@ -202,3 +204,24 @@ $psql = "F:\MIMIC\PostgreSQL\bin\psql.exe"
 | 重新分级者死亡率（0/1/2/3 分） | 8.8% / 12.8% / 17.8% / 28.4%（单调） | 23.5% / 12.5% / 13.3% / 35.7%（样本小，不单调） |
 
 输出：`output/explore_cap/`（各 k 的 AUROC、自助法稳定性、eICU 检验、校准、IDI、重新分级死亡率、`fig_cap_auroc`）。
+
+## AmsterdamUMCdb 外部验证队列（`sql/umcdb/`，`R/umcdb.R`）
+
+库：同一 PostgreSQL 实例的 `umcdb`（原始表在 `public`，结果在 `sofa2_neuro`）。原始数据只需导入一次：
+
+```powershell
+.\sql\umcdb\00_load_raw.ps1 -Src "<AmsterdamUMCdb 解压目录>"        # 小表（listitems、drugitems 等），约 2 分钟
+& $psql @conn -d umcdb -f sql\umcdb\01_cohort.sql                   # 先定队列
+.\sql\umcdb\02_load_numeric.ps1 -Src "<AmsterdamUMCdb 解压目录>"   # numericitems 76 GB 流式筛选（队列 + 入科 -6 h 至 72 h），约 10 分钟
+```
+
+之后由 `run_all.ps1` 依次运行 01、03、04、05 与导出。队列改变时需重跑 `02_load_numeric.ps1`。
+
+| 项目 | AmsterdamUMCdb 适配 |
+|---|---|
+| 诊断 | NICE 登记 APACHE IV 入科诊断（最后更新）；缺失或笼统类别时用本院分级诊断末级条目；笼统创伤类别下的脑出血/蛛网膜下腔出血归 TBI；硬膜下血肿只进敏感性分析；本院诊断无缺血性卒中条目 |
+| 年龄 / 体重 | 只有分组，取组中值（80+ 记 85；体重缺失 80 kg） |
+| GCS | 床旁 EMV（及麻醉、恢复室、中级病房表单），按文字映射；言语“Geïntubeerd”= 无法评估；NICE 24 h 最差 EMV 作补充 |
+| 镇静 | 持续输注（有起止时间）；可乐定持续输注按 α2 激动剂与右美托咪定同样处理 |
+| 结局 | 无出院时间：主要结局 28 天死亡（死亡日期与人口登记链接），ICU 死亡、90 天死亡作敏感性分析 |
+| 特有现象 | 深镇静时常不记录 GCS：80 例镇静中第 1 天无任何 GCS，按缺失计 0 分，单独分组分析；比较组（GCS 记录的 0 分）仅 17 例，用 Firth 回归 |

@@ -60,6 +60,17 @@ FROM v
 GROUP BY stay_id, off / 60;
 CREATE INDEX ON sofa2_neuro.vital_hr (stay_id, hr);
 
+-- 出量：intakeoutput 中 cellpath 第 4 段为 'Output (ml)' 的记录，入科前 6 h 至第 2 天末（-360 ~ 2880 min）
+--   供下文肾脏段（uo_rows）筛选尿量
+DROP TABLE IF EXISTS sofa2_neuro.io_c;
+CREATE TABLE sofa2_neuro.io_c AS
+SELECT i.patientunitstayid AS stay_id, i.intakeoutputoffset AS off, i.celllabel, i.cellpath, i.cellvaluenumeric AS v
+FROM public.intakeoutput i
+JOIN sofa2_neuro.cohort c ON c.stay_id = i.patientunitstayid
+WHERE i.intakeoutputoffset BETWEEN -360 AND 2880
+  AND split_part(i.cellpath, '|', 4) = 'Output (ml)';
+CREATE INDEX ON sofa2_neuro.io_c (stay_id, off);
+
 -- ---------------------------------------------------------------------
 -- 1) 呼吸
 --    PaO2:FiO2：PaO2 配同 ±60 min 的化验 FiO2；否则配 4 h 内呼吸记录 FiO2；

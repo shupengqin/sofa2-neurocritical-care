@@ -356,22 +356,75 @@ write.csv(firth_tab, file.path(out, "r9_firth_vif.csv"), row.names = FALSE)
 
 # ---------------------------------------------------------------------
 # 核心结果图（新图 2）
+#   AmsterdamUMCdb（28 天死亡）的结果由 R/umcdb.R 生成（output/umcdb/u3_*.csv），需先运行 umcdb.R
 # ---------------------------------------------------------------------
-lev <- c("MIMIC-IV", "MIMIC-IV ICU only", "eICU-CRD")
-pA <- ggplot(mort0, aes(factor(cohort, levels = lev), mort, fill = group)) +
-  geom_col(position = position_dodge(0.75), width = 0.7) +
-  geom_errorbar(aes(ymin = lo, ymax = hi), position = position_dodge(0.75), width = 0.2) +
+lev <- c("MIMIC-IV", "MIMIC-IV ICU only", "eICU-CRD", "AmsterdamUMCdb")
+g_unk <- "Pre-sedation GCS unknown (scored 0 by rule)"; g_gcs <- "GCS-based score of 0"
+g_nog <- "Sedated, no GCS recorded on day 1 (scored 0 as missing)"
+f_umc <- "output/umcdb/u3_zero_group_composition.csv"; f_umc_or <- "output/umcdb/u3_adjusted_or.csv"
+has_umc <- file.exists(f_umc) && file.exists(f_umc_or)
+mort0_fig <- mort0
+if (has_umc) {
+  gu <- read.csv(f_umc)
+  gu <- gu[gu$cohort == "AmsterdamUMCdb (28-day)" & gu$group != "Not sedated, no GCS recorded", ]
+  gu$group <- c("GCS-based score of 0" = g_gcs, "Pre-sedation GCS unknown" = g_unk,
+                "Sedated, no GCS recorded on day 1" = g_nog)[gu$group]
+  mort0_fig <- bind_rows(mort0, transmute(gu, cohort = "AmsterdamUMCdb", group, n, deaths, mort, lo, hi))
+}
+mort0_fig$group <- factor(mort0_fig$group, levels = c(g_gcs, g_unk, g_nog))
+
+# 官方规则脑部 0 分组的构成（依据：观察到的 GCS / 镇静前未知 / 镇静中且第 1 天无 GCS / 未镇静且无 GCS）
+comp_of <- function(d, cohort) {
+  z <- d[d$brain_sofa2_a == 0, ]
+  g <- ifelse(z$presed_unavailable, g_unk, ifelse(z$n_gcs == 0 & z$sed_hours_d1 > 0, g_nog,
+              ifelse(z$n_gcs == 0, "Not sedated, no GCS recorded", g_gcs)))
+  as.data.frame(table(group = g), responseName = "n") |> mutate(cohort = cohort, share = n / sum(n))
+}
+comp <- bind_rows(comp_of(mimic, "MIMIC-IV"), comp_of(mimic_icu, "MIMIC-IV ICU only"), comp_of(eicu, "eICU-CRD"))
+if (has_umc) {
+  U0 <- read.csv("data/umcdb_analysis.csv", stringsAsFactors = FALSE)
+  U0 <- U0[lgl(U0$in_primary), ]; U0$presed_unavailable <- lgl(U0$presed_unavailable)
+  comp <- bind_rows(comp, comp_of(U0, "AmsterdamUMCdb"))
+}
+write.csv(comp, file.path(out, "r1_zero_group_composition.csv"), row.names = FALSE)
+say("\n== Composition of the official brain-score-0 group =="); show(comp)
+
+pal_grp <- c("#0072B2", "#D55E00", "#E69F00"); names(pal_grp) <- c(g_gcs, g_unk, g_nog)
+pA <- ggplot(mort0_fig, aes(factor(cohort, levels = lev), mort, fill = group)) +
+  geom_col(position = position_dodge(0.8, preserve = "single"), width = 0.75) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), position = position_dodge(0.8, preserve = "single"), width = 0.2) +
   geom_text(aes(label = sprintf("%.1f%%\nn = %s", 100 * mort, format(n, big.mark = ",", trim = TRUE)), y = hi + 0.015),
-            position = position_dodge(0.75), vjust = 0, size = 3.3, lineheight = 0.9) +
-  scale_fill_manual(values = c("GCS-based score of 0" = "#0072B2", "Pre-sedation GCS unknown (scored 0 by rule)" = "#D55E00")) +
+            position = position_dodge(0.8, preserve = "single"), vjust = 0, size = 2.7, lineheight = 0.85) +
+  scale_fill_manual(values = pal_grp, drop = TRUE) +
+  scale_x_discrete(labels = c("MIMIC-IV" = "MIMIC-IV", "MIMIC-IV ICU only" = "MIMIC-IV\nICU only", "eICU-CRD" = "eICU-CRD",
+                              "AmsterdamUMCdb" = "AmsterdamUMCdb\n(28-day)")) +
   scale_y_continuous(labels = function(x) paste0(x * 100, "%"), expand = expansion(mult = c(0, 0.18))) +
-  labs(x = NULL, y = "In-hospital mortality (95% CI)", fill = "Official SOFA-2 brain score = 0") +
-  guides(fill = guide_legend(nrow = 2, title.position = "top")) +
+  labs(x = NULL, y = "Mortality (95% CI)", fill = "Official SOFA-2 brain score = 0") +
+  guides(fill = guide_legend(nrow = 3, title.position = "top")) +
+  theme_bw(base_size = 12) + theme(legend.position = "bottom")
+
+comp$group <- factor(comp$group, levels = rev(c(g_gcs, g_unk, g_nog, "Not sedated, no GCS recorded")))
+pC <- ggplot(comp, aes(share, factor(cohort, levels = rev(lev)), fill = group)) +
+  geom_col(width = 0.7, colour = "white", linewidth = 0.2) +
+  geom_text(aes(label = ifelse(share >= 0.06, sprintf("%.0f%%", 100 * share), "")), position = position_stack(vjust = 0.5),
+            size = 3.2, colour = "white") +
+  scale_fill_manual(values = c(pal_grp, "Not sedated, no GCS recorded" = "grey60"), breaks = c(g_gcs, g_unk, g_nog, "Not sedated, no GCS recorded")) +
+  scale_x_continuous(labels = function(x) paste0(x * 100, "%"), expand = c(0, 0)) +
+  labs(x = "Share of patients with an official brain score of 0", y = NULL, fill = NULL) +
+  guides(fill = guide_legend(nrow = 2)) +
   theme_bw(base_size = 12) + theme(legend.position = "bottom")
 
 fp <- bind_rows(
   core_or %>% transmute(cohort, analysis = model, or, lo, hi),
   wash %>% filter(washout_min != 60) %>% transmute(cohort, analysis = paste0("M1, sedation wash-out ", washout_min, " min"), or, lo, hi))
+if (has_umc) {
+  # AmsterdamUMCdb：仅 17 名患者以观察到的 GCS 得 0 分，用 Firth 惩罚回归；比较对象为“GCS 记录的 0 分”
+  uo <- read.csv(f_umc_or)
+  uo <- uo[uo$cohort == "AmsterdamUMCdb (28-day)" & uo$definition == "Unknown pre-sedation GCS vs GCS-based score of 0", ]
+  fp <- bind_rows(fp, transmute(uo, cohort = "AmsterdamUMCdb",
+                                analysis = ifelse(model == "M1", "M1: age, non-brain SOFA-2, diagnosis", "M2: M1 + invasive ventilation"),
+                                or = or_firth, lo = lo_firth, hi = hi_firth))
+}
 fp <- fp[!is.na(fp$or), ]
 fp$analysis <- sub("^M1: age, non-brain SOFA-2, diagnosis$", "M1: age, non-brain SOFA-2, diagnosis (primary)", fp$analysis)
 ord <- c("M1: age, non-brain SOFA-2, diagnosis (primary)", "M2: M1 + invasive ventilation", "M3: M2 + sedation hours, NMB, sedative type",
@@ -382,13 +435,17 @@ fp$analysis <- factor(fp$analysis, levels = rev(ord))
 fp$cohort <- factor(fp$cohort, levels = lev)
 pB <- ggplot(fp, aes(or, analysis, colour = cohort)) +
   geom_vline(xintercept = 1, linetype = 2, colour = "grey50") +
-  geom_errorbar(aes(xmin = lo, xmax = hi), width = 0.3, orientation = "y", position = position_dodge(0.6)) +
-  geom_point(size = 2.2, position = position_dodge(0.6)) +
-  scale_x_log10(breaks = c(1, 2, 5, 10, 20, 50)) +
-  scale_colour_manual(values = c("MIMIC-IV" = "#0072B2", "MIMIC-IV ICU only" = "#56B4E9", "eICU-CRD" = "#D55E00")) +
-  labs(x = "Adjusted odds ratio for in-hospital death (95% CI, log scale)", y = NULL, colour = NULL) +
+  geom_errorbar(aes(xmin = lo, xmax = hi), width = 0.3, orientation = "y", position = position_dodge(0.7)) +
+  geom_point(size = 2.2, position = position_dodge(0.7)) +
+  scale_x_log10(breaks = c(0.5, 1, 2, 5, 10, 20, 50)) +
+  scale_colour_manual(values = c("MIMIC-IV" = "#0072B2", "MIMIC-IV ICU only" = "#56B4E9", "eICU-CRD" = "#D55E00",
+                                 "AmsterdamUMCdb" = "#009E73"),
+                      labels = c("MIMIC-IV" = "MIMIC-IV", "MIMIC-IV ICU only" = "MIMIC-IV ICU only", "eICU-CRD" = "eICU-CRD",
+                                 "AmsterdamUMCdb" = "AmsterdamUMCdb (28-day; Firth)")) +
+  labs(x = "Adjusted odds ratio for death (95% CI, log scale)", y = NULL, colour = NULL) +
   theme_bw(base_size = 12) + theme(legend.position = "bottom")
-fig <- (pA | pB) + plot_layout(widths = c(1, 1.35)) + plot_annotation(tag_levels = "A") &
+fig <- ((pA / pC) + plot_layout(heights = c(1.5, 1)) | pB) + plot_layout(widths = c(1.4, 1.2)) +
+  plot_annotation(tag_levels = "A") &
   theme(plot.tag = element_text(face = "bold", size = 16))
-save_fig(fig, "fig2_core_finding", width = 15, height = 6.5)
+save_fig(fig, "fig2_core_finding", width = 18.5, height = 10)
 say("\nDone. Output: ", out, " and output/figures/fig2_core_finding")

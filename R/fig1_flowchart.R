@@ -1,6 +1,6 @@
 # =====================================================================
-# 图 1：两个队列的入组筛选流程图（MIMIC-IV 推导队列 / eICU-CRD 外部验证队列）
-# 输入：data/mimic_flowchart.csv, data/eicu_flowchart.csv, data/*_analysis.csv（诊断构成）
+# 图 1：三个队列的入组筛选流程图（MIMIC-IV 推导队列 / eICU-CRD、AmsterdamUMCdb 外部验证队列）
+# 输入：data/{mimic,eicu,umcdb}_flowchart.csv, data/*_analysis.csv（诊断构成）
 # 输出：output/figures/fig1_flowchart.{png,pdf,tif}（TIFF 600 dpi，LZW 压缩）
 # 运行：& "C:\Program Files\R\R-4.6.0\bin\Rscript.exe" R\fig1_flowchart.R
 # =====================================================================
@@ -19,7 +19,9 @@ nm <- function(tab, k) tab$n[tab$step == k]
 lgl <- function(x) x %in% c("t", "true", "TRUE", TRUE)
 dm <- read.csv("data/mimic_analysis.csv"); dm <- dm[lgl(dm$in_primary), ]
 de <- read.csv("data/eicu_analysis.csv");  de <- de[lgl(de$in_primary) & lgl(de$hosp_infusion), ]
-stopifnot(nrow(dm) == nm(fm, 5), nrow(de) == nm(fe, 7))
+fu <- read.csv("data/umcdb_flowchart.csv")
+du <- read.csv("data/umcdb_analysis.csv"); du <- du[lgl(du$in_primary), ]
+stopifnot(nrow(dm) == nm(fm, 5), nrow(de) == nm(fe, 7), nrow(du) == nm(fu, 5))
 
 f <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
 dx_line <- function(d) {
@@ -53,6 +55,18 @@ eicu <- list(
             f(nm(fe, 2) - nm(fe, 6)), f(nm(fe, 2) - nm(fe, 3)), f(nm(fe, 3) - nm(fe, 4)),
             f(nm(fe, 4) - nm(fe, 5)), f(nm(fe, 5) - nm(fe, 6))),
     sprintf("Excluded: hospital without infusion\ncharting (n = %s; %s hospitals)", f(nm(fe, 6) - nm(fe, 7)), hosp_all - hosp_inf)))
+
+umc <- list(
+  title = "AmsterdamUMCdb v1.0.2 (external validation cohort)",
+  main = list(
+    sprintf("ICU / medium-care admissions in\nAmsterdamUMCdb (2003-2016)\nn = %s", f(nm(fu, 1))),
+    sprintf("Admissions with an admission diagnosis\nof AIS, ICH, SAH or TBI\nn = %s", f(nm(fu, 3))),
+    sprintf("External validation cohort\nn = %s\n%s", f(nm(fu, 5)), dx_line(du))),
+  excl = list(
+    sprintf("Excluded (n = %s)\n- No admission diagnosis recorded: %s\n- Diagnosis not AIS, ICH, SAH or TBI: %s",
+            f(nm(fu, 1) - nm(fu, 3)), f(nm(fu, 1) - nm(fu, 2)), f(nm(fu, 2) - nm(fu, 3))),
+    sprintf("Excluded (n = %s)\n- Not first ICU admission: %s\n- ICU stay < 24 h: %s",
+            f(nm(fu, 3) - nm(fu, 5)), f(nm(fu, 3) - nm(fu, 4)), f(nm(fu, 4) - nm(fu, 5)))))
 
 # ---- 绘图 ----
 FS <- 8.5        # 字号
@@ -96,17 +110,20 @@ draw_column <- function(col, x_main, x_excl, w_main, w_excl, y_top, slots) {
 
 draw_all <- function() {
   grid.newpage()
-  pushViewport(viewport(x = 0.25, width = 0.5))
-  draw_column(mimic, x_main = 0.27, x_excl = 0.765, w_main = 0.46, w_excl = 0.40, y_top = 0.90, slots = c(1, 2, 4))
+  pushViewport(viewport(x = 1 / 6, width = 1 / 3))
+  draw_column(mimic, x_main = 0.27, x_excl = 0.765, w_main = 0.46, w_excl = 0.42, y_top = 0.90, slots = c(1, 2, 4))
   popViewport()
-  pushViewport(viewport(x = 0.75, width = 0.5))
-  draw_column(eicu,  x_main = 0.27, x_excl = 0.765, w_main = 0.46, w_excl = 0.40, y_top = 0.90, slots = 1:4)
+  pushViewport(viewport(x = 0.5, width = 1 / 3))
+  draw_column(eicu,  x_main = 0.27, x_excl = 0.765, w_main = 0.46, w_excl = 0.42, y_top = 0.90, slots = 1:4)
+  popViewport()
+  pushViewport(viewport(x = 5 / 6, width = 1 / 3))
+  draw_column(umc,   x_main = 0.27, x_excl = 0.765, w_main = 0.46, w_excl = 0.42, y_top = 0.90, slots = c(1, 2, 4))
   popViewport()
   grid.text("AIS, acute ischemic stroke; ICH, intracerebral hemorrhage; SAH, subarachnoid hemorrhage; TBI, traumatic brain injury.",
             0.5, 0.025, gp = gpar(fontsize = FS - 0.5, col = "grey30"))
 }
 
-W <- 13; H <- 9
+W <- 19.5; H <- 9
 png("output/figures/fig1_flowchart.png", width = W, height = H, units = "in", res = 300); draw_all(); invisible(dev.off())
 pdf("output/figures/fig1_flowchart.pdf", width = W, height = H); draw_all(); invisible(dev.off())
 tiff("output/figures/fig1_flowchart.tif", width = W, height = H, units = "in", res = 600, compression = "lzw"); draw_all(); invisible(dev.off())
