@@ -1,0 +1,18 @@
+# Patient-level data and results derived from MIMIC-IV / eICU-CRD: never commit (PhysioNet data-use agreements)
+data/
+output/
+*.csv
+*.csv.gz
+*.rds
+*.RData
+.Rhistory
+
+# Unpublished manuscript draft
+manuscript/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Machine-specific paths (psql, Rscript)
+local.ps1
